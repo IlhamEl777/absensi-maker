@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Upload, FileDown, RefreshCcw, FileJson, CheckCircle2, Files, FileArchive, Eye, X, Edit3, Save, Printer, FileText, FileSpreadsheet } from 'lucide-react';
+import { Upload, FileDown, RefreshCcw, FileJson, CheckCircle2, Files, FileArchive, Eye, X, Edit3, Save, Printer, FileText, FileSpreadsheet, Heart } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import JSZip from 'jszip';
 import { generatePdfBlob } from './utils/pdfGenerator';
@@ -29,6 +29,7 @@ function App() {
   const [isBatchEditingGeneral, setIsBatchEditingGeneral] = useState(false);
   const [documentMode, setDocumentMode] = useState('absensi'); // 'absensi' or 'nilai'
   const [selectedGrades, setSelectedGrades] = useState([]);
+  const [showSupportModal, setShowSupportModal] = useState(false);
 
   // Print & PDF Mount
   const [printMountData, setPrintMountData] = useState(null);
@@ -621,6 +622,51 @@ function App() {
           <DocumentPreview data={printMountData} />
         </div>
       )}
+
+      {/* Support Floating Action Button */}
+      <button 
+        className="fab-support" 
+        onClick={() => setShowSupportModal(true)}
+        title="Dukung Pengembangan Alat Ini"
+      >
+        <Heart fill="currentColor" size={24} />
+      </button>
+
+      {/* Support Modal */}
+      {showSupportModal && (
+        <div className="support-modal-overlay" onClick={() => setShowSupportModal(false)}>
+          <div className="support-modal-content" onClick={(e) => e.stopPropagation()}>
+            <button className="close-support-btn" onClick={() => setShowSupportModal(false)}>
+              <X size={20} />
+            </button>
+            <div className="support-header">
+              <h2><Heart color="#ef4444" fill="#ef4444" size={24} /> Dukung Kami</h2>
+            </div>
+            <div className="support-body">
+              <p style={{ color: '#475569', marginBottom: '1.5rem', lineHeight: '1.5' }}>
+                Terima kasih telah menggunakan <b>Absensi Maker</b>! Bantuan Anda sangat berharga untuk terus mengembangkan berbagai inovasi (*tools*) yang mempermudah aktivitas para tenaga pengajar di Indonesia.
+              </p>
+              
+              <div className="qris-container">
+                <img 
+                  src="/qris.jpeg" 
+                  alt="QRIS Support" 
+                  className="qris-image" 
+                  onError={(e) => {
+                    e.target.style.display = 'none';
+                    e.target.parentElement.innerHTML = '<div style="padding: 20px; color: #64748b; background: #f8fafc; border-radius: 8px;">Silakan tempatkan file gambar <b>qris.jpeg</b> di dalam folder <b>public/</b> untuk menampilkan QR Code Anda.</div>';
+                  }}
+                />
+              </div>
+              
+              <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: 0 }}>
+                Dukungan sekecil apa pun akan menjadi semangat besar bagi kami.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <Analytics />
     </div>
   );
