@@ -6,6 +6,7 @@ import { generatePdfBlob } from './utils/pdfGenerator';
 import DocumentPreview from './components/DocumentPreview';
 import DocumentEditor from './components/DocumentEditor';
 import { generateDocxBlob } from './utils/docxGenerator';
+import { parseExcel } from './utils/excelParser';
 import './index.css';
 
 // Sample data to be used when "Use Sample" is clicked
@@ -22,6 +23,7 @@ function App() {
   
   // Toggle antara preview visual atau form edit (false = Preview, true = Edit)
   const [isEditing, setIsEditing] = useState(false);
+  const [isBatchEditingGeneral, setIsBatchEditingGeneral] = useState(false);
 
   // Print & PDF Mount
   const [printMountData, setPrintMountData] = useState(null);
@@ -39,10 +41,42 @@ function App() {
 
     for (const file of files) {
       try {
-        const text = await file.text();
-        const parsed = JSON.parse(text);
-        validateData(parsed);
-        parsedFiles.push({ fileName: file.name, data: parsed });
+        const ext = file.name.split('.').pop().toLowerCase();
+        
+        if (ext === 'json') {
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          
+          if (Array.isArray(parsed)) {
+            // Jika json adalah array (batch mode)
+            parsed.forEach((item, index) => {
+              try {
+                validateData(item);
+                parsedFiles.push({ fileName: `${file.name} (Kelas ${item.kelas})`, data: item });
+              } catch (err) {
+                errors.push(`${file.name} - Index ${index}: ${err.message}`);
+              }
+            });
+          } else {
+            // Jika single json
+            validateData(parsed);
+            parsedFiles.push({ fileName: file.name, data: parsed });
+          }
+        } else if (ext === 'xls' || ext === 'xlsx') {
+          // Membaca file excel
+          const arrayBuffer = await file.arrayBuffer();
+          const classes = await parseExcel(arrayBuffer);
+          
+          if (classes.length === 0) {
+            errors.push(`${file.name}: Tidak ditemukan data kelas yang valid.`);
+          } else {
+            classes.forEach((item) => {
+              parsedFiles.push({ fileName: `${file.name} (Kelas ${item.kelas})`, data: item });
+            });
+          }
+        } else {
+          errors.push(`${file.name}: Format tidak didukung.`);
+        }
       } catch (err) {
         errors.push(`${file.name}: ${err.message}`);
       }
@@ -93,6 +127,42 @@ function App() {
     setPreviewModalData(null);
     setPreviewModalIndex(null);
     setIsEditing(false);
+    setIsBatchEditingGeneral(false);
+  };
+
+  // --- FUNGSI HELPER UNTUK GROUPING ---
+  const groupFilesByGrade = (files) => {
+    const groups = {};
+    files.forEach((fileObj) => {
+      // Ambil angka pertama dari nama kelas sebagai "Tingkat"
+      const match = String(fileObj.data.kelas).match(/\d+/);
+      const gradeLevel = match ? match[0] : 'Lainnya';
+      
+      if (!groups[gradeLevel]) {
+        groups[gradeLevel] = [];
+      }
+      groups[gradeLevel].push(fileObj);
+    });
+    
+    // Urutkan kelas di dalam masing-masing grup (misal: 1A, 1B, 1C)
+    Object.keys(groups).forEach(key => {
+      groups[key].sort((a, b) => String(a.data.kelas).localeCompare(String(b.data.kelas)));
+    });
+    return groups;
+  };
+
+  const handleDownloadCombined = async (filesInGrade, gradeLevel) => {
+    setIsGenerating(true);
+    try {
+      const allClassData = filesInGrade.map(f => f.data);
+      const blob = await generateDocxBlob(allClassData);
+      const outName = `Absensi_Siswa_Kelas_${gradeLevel}_Gabungan.docx`;
+      saveAs(blob, outName);
+    } catch (err) {
+      setError('Gagal membuat dokumen gabungan: ' + err.message);
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const handleDownloadSingle = async (fileData) => {
@@ -108,31 +178,32 @@ function App() {
     }
   };
 
-  const handleDownloadBatchZip = async (format = 'docx') => {
+  const handleDownloadBatchZip = async (mode = 'separated') => {
     if (jsonFiles.length === 0) return;
     setIsGenerating(true);
     
     try {
       const zip = new JSZip();
       
-      if (format === 'docx') {
+      if (mode === 'separated') {
         for (const fileObj of jsonFiles) {
           const docData = fileObj.data;
           const blob = await generateDocxBlob(docData);
           const docName = `Absensi_Siswa_Kelas_${String(docData.kelas).replace(/\s+/g, "")}.docx`;
           zip.file(docName, blob);
         }
-      } else if (format === 'pdf') {
-        for (const fileObj of jsonFiles) {
-          const docData = fileObj.data;
-          const blob = await generatePdfBlob(docData);
-          const docName = `Absensi_Siswa_Kelas_${String(docData.kelas).replace(/\s+/g, "")}.pdf`;
+      } else if (mode === 'combined') {
+        const groups = groupFilesByGrade(jsonFiles);
+        for (const [grade, filesInGrade] of Object.entries(groups)) {
+          const allClassData = filesInGrade.map(f => f.data);
+          const blob = await generateDocxBlob(allClassData);
+          const docName = `Absensi_Siswa_Kelas_${grade}_Gabungan.docx`;
           zip.file(docName, blob);
         }
       }
       
       const zipBlob = await zip.generateAsync({ type: 'blob' });
-      saveAs(zipBlob, `Absensi_Batch_${format.toUpperCase()}.zip`);
+      saveAs(zipBlob, `Absensi_Batch_${mode === 'combined' ? 'Gabung_Per_Tingkat' : 'Terpisah'}.zip`);
     } catch (err) {
       setError('Gagal membuat file batch ZIP: ' + err.message);
     } finally {
@@ -166,7 +237,7 @@ function App() {
     if (jsonFiles.length === 1) {
       handleDownloadSingle(jsonFiles[0]);
     } else if (jsonFiles.length > 1) {
-      handleDownloadBatchZip('docx');
+      handleDownloadBatchZip('separated');
     }
   };
 
@@ -197,6 +268,40 @@ function App() {
     setJsonFiles(updatedFiles);
     setIsEditing(false); // kembali ke preview
   };
+
+  const handleSaveBatchEditGeneral = (newData) => {
+    const updatedFiles = jsonFiles.map(fileObj => ({
+      ...fileObj,
+      data: {
+        ...fileObj.data,
+        semester: newData.semester,
+        ta: newData.ta,
+        kota: newData.kota,
+        tanggal_ttd: newData.tanggal_ttd,
+        kepala_sekolah: newData.kepala_sekolah,
+        guru_mapel: newData.guru_mapel
+      }
+    }));
+    
+    setJsonFiles(updatedFiles);
+    setIsBatchEditingGeneral(false);
+  };
+
+  // Tutup modal saat tombol ESC ditekan
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (previewModalData) {
+          closePreviewModal();
+        }
+        if (isBatchEditingGeneral) {
+          setIsBatchEditingGeneral(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewModalData, isBatchEditingGeneral]);
 
   return (
     <div className="app-container">
@@ -245,6 +350,29 @@ function App() {
         </div>
       )}
 
+      {/* Modal Batch Edit General */}
+      {isBatchEditingGeneral && jsonFiles.length > 0 && (
+        <div className="modal-overlay" onClick={() => setIsBatchEditingGeneral(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Edit Informasi Umum (Semua Kelas)</h3>
+              <div className="modal-actions">
+                <button className="close-btn" onClick={() => setIsBatchEditingGeneral(false)} style={{marginLeft: '0.5rem'}}>
+                  <X size={24} />
+                </button>
+              </div>
+            </div>
+            <div className="modal-body p-6">
+              <DocumentEditor 
+                initialData={jsonFiles[0].data} 
+                onSave={handleSaveBatchEditGeneral} 
+                isBatchMode={true} 
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       <header className="app-header">
         <div className="header-content">
           <div className="logo-section">
@@ -268,11 +396,11 @@ function App() {
           <div className="upload-section glass-panel">
             <div className="upload-box" onClick={() => fileInputRef.current.click()}>
               <Upload size={48} className="upload-icon" />
-              <h3>Upload File JSON</h3>
-              <p>Klik atau seret file `data.json` ke area ini (Bisa pilih banyak file sekaligus)</p>
+              <h3>Upload File JSON / Excel</h3>
+              <p>Klik atau seret file `data.json` atau Excel (.xls/.xlsx) ke area ini (Bisa pilih banyak file sekaligus)</p>
               <input
                 type="file"
-                accept=".json"
+                accept=".json, .xls, .xlsx, application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 multiple
                 ref={fileInputRef}
                 onChange={handleFileUpload}
@@ -336,8 +464,14 @@ function App() {
                   </>
                 ) : (
                   <>
-                    <button className="btn btn-primary" onClick={() => handleDownloadBatchZip('docx')} disabled={isGenerating}>
-                      <FileArchive size={20} /> {isGenerating ? 'Memproses...' : 'ZIP (DOCX)'}
+                    <button className="btn btn-secondary" onClick={() => setIsBatchEditingGeneral(true)} disabled={isGenerating}>
+                      <Edit3 size={20} /> Edit Umum
+                    </button>
+                    <button className="btn btn-outline" onClick={() => handleDownloadBatchZip('separated')} disabled={isGenerating}>
+                      <FileArchive size={20} /> {isGenerating ? 'Memproses...' : 'ZIP (File Terpisah)'}
+                    </button>
+                    <button className="btn btn-primary" onClick={() => handleDownloadBatchZip('combined')} disabled={isGenerating}>
+                      <FileArchive size={20} /> {isGenerating ? 'Memproses...' : 'ZIP (File Tergabung)'}
                     </button>
                   </>
                 )}
@@ -371,53 +505,56 @@ function App() {
                   <span className="badge">Batch Mode</span>
                 </div>
                 <div className="batch-list">
-                  {jsonFiles.map((fileObj, idx) => (
-                    <div className="batch-item" key={idx}>
-                      <div className="batch-item-icon">
-                        <FileJson size={20} className="text-primary" />
-                      </div>
-                      <div className="batch-item-details">
-                        <h4>Kelas {fileObj.data.kelas} {fileObj.data.guru ? `- ${fileObj.data.guru}` : ''}</h4>
-                        <p>{fileObj.fileName} • TA. {fileObj.data.ta} • Semester {fileObj.data.semester}</p>
-                      </div>
-                      <div className="batch-item-actions">
-                        <span className="status-badge success">{fileObj.data.nama.length} Siswa</span>
-                        
-                        <button 
-                          className="btn btn-outline btn-sm" 
-                          onClick={() => openPreviewModal(fileObj, idx)}
-                          title="Lihat Preview & Edit"
-                        >
-                          <Eye size={18} />
-                        </button>
-
-                        <button 
-                          className="btn btn-outline btn-sm" 
-                          onClick={() => handleDownloadSingle(fileObj)}
-                          title="Download DOCX"
-                        >
-                          <FileDown size={18} />
-                        </button>
-                        
-                        {/* PDF disabled for now
-                        <button 
-                          className="btn btn-outline btn-sm" 
-                          onClick={() => handleDownloadPDFSingle(fileObj)}
-                          title="Download PDF"
-                        >
-                          <FileText size={18} />
-                        </button>
-                        */}
-                        
-                        {/* Print disabled for now
+                  {Object.entries(groupFilesByGrade(jsonFiles)).map(([grade, filesInGrade], groupIdx) => (
+                    <div key={groupIdx} className="batch-group" style={{ marginBottom: '1.5rem' }}>
+                      <div className="batch-group-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.5rem' }}>
+                        <h4 style={{ margin: 0, color: '#334155' }}>
+                          Tingkat Kelas {grade} <span className="badge" style={{ marginLeft: '0.5rem', backgroundColor: '#e2e8f0', color: '#475569' }}>{filesInGrade.length} Kelas</span>
+                        </h4>
                         <button 
                           className="btn btn-primary btn-sm" 
-                          onClick={() => handlePrintSingle(fileObj)}
-                          title="Print Langsung"
+                          onClick={() => handleDownloadCombined(filesInGrade, grade)}
+                          disabled={isGenerating}
+                          title="Download 1 file DOCX berisi semua kelas ini"
                         >
-                          <Printer size={18} />
+                          <FileDown size={16} /> Download Gabung
                         </button>
-                        */}
+                      </div>
+                      
+                      <div className="batch-group-items" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                        {filesInGrade.map((fileObj, idx) => {
+                          const originalIndex = jsonFiles.indexOf(fileObj);
+                          return (
+                            <div className="batch-item" key={idx}>
+                              <div className="batch-item-icon">
+                                <FileJson size={20} className="text-primary" />
+                              </div>
+                              <div className="batch-item-details">
+                                <h4>Kelas {fileObj.data.kelas} {fileObj.data.guru ? `- ${fileObj.data.guru}` : ''}</h4>
+                                <p>{fileObj.fileName} • TA. {fileObj.data.ta} • Semester {fileObj.data.semester}</p>
+                              </div>
+                              <div className="batch-item-actions">
+                                <span className="status-badge success">{fileObj.data.nama.length} Siswa</span>
+                                
+                                <button 
+                                  className="btn btn-outline btn-sm" 
+                                  onClick={() => openPreviewModal(fileObj, originalIndex)}
+                                  title="Lihat Preview & Edit"
+                                >
+                                  <Eye size={18} />
+                                </button>
+
+                                <button 
+                                  className="btn btn-outline btn-sm" 
+                                  onClick={() => handleDownloadSingle(fileObj)}
+                                  title="Download DOCX Kelas Ini Saja"
+                                >
+                                  <FileDown size={18} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Save, Plus, Trash2 } from 'lucide-react';
 
-const DocumentEditor = ({ initialData, onSave }) => {
+const DocumentEditor = ({ initialData, onSave, isBatchMode = false }) => {
   const taParts = (initialData.ta || '').split('/');
   
   const [formData, setFormData] = useState({
@@ -74,8 +74,12 @@ const DocumentEditor = ({ initialData, onSave }) => {
         nama: formData.guru_mapel.nama?.trim() || 'ALFIYAH, S.Pd.I',
         nip: formData.guru_mapel.nip?.trim() || '197211162025212004'
       },
-      nama: students.filter(s => s.trim() !== '') // remove empty names
+      nama: isBatchMode ? initialData.nama : students.filter(s => s.trim() !== '') // remove empty names if not batch mode
     };
+    
+    // In batch mode, we probably don't want to overwrite kelas and guru if they were changed here accidentally,
+    // but the inputs are hidden so they shouldn't change.
+    
     onSave(finalData);
   };
 
@@ -101,14 +105,18 @@ const DocumentEditor = ({ initialData, onSave }) => {
                 <input type="text" name="ta_right" value={formData.ta_right} onChange={handleChange} required className="input-field" placeholder="YYYY" />
               </div>
             </div>
-            <div className="form-group">
-              <label>Kelas</label>
-              <input type="text" name="kelas" value={formData.kelas} onChange={handleChange} required className="input-field" />
-            </div>
-            <div className="form-group">
-              <label>Guru Wali / Pengajar</label>
-              <input type="text" name="guru" value={formData.guru} onChange={handleChange} className="input-field" placeholder="Contoh: NURLAELA FITRI, S.Pd" />
-            </div>
+            {!isBatchMode && (
+              <>
+                <div className="form-group">
+                  <label>Kelas</label>
+                  <input type="text" name="kelas" value={formData.kelas} onChange={handleChange} required className="input-field" />
+                </div>
+                <div className="form-group">
+                  <label>Guru Wali / Pengajar</label>
+                  <input type="text" name="guru" value={formData.guru} onChange={handleChange} className="input-field" placeholder="Contoh: NURLAELA FITRI, S.Pd" />
+                </div>
+              </>
+            )}
           </div>
 
           {/* Additional Info */}
@@ -141,40 +149,42 @@ const DocumentEditor = ({ initialData, onSave }) => {
           </div>
         </div>
 
-        {/* Student List */}
-        <div className="form-section mt-4">
-          <div className="flex-between">
-            <h4 className="section-title">Daftar Siswa ({students.length})</h4>
-            <button type="button" className="btn btn-outline btn-sm" onClick={addStudent}>
-              <Plus size={16} /> Tambah Siswa
-            </button>
+        {/* Student List - Hidden in Batch Mode */}
+        {!isBatchMode && (
+          <div className="form-section mt-4">
+            <div className="flex-between">
+              <h4 className="section-title">Daftar Siswa ({students.length})</h4>
+              <button type="button" className="btn btn-outline btn-sm" onClick={addStudent}>
+                <Plus size={16} /> Tambah Siswa
+              </button>
+            </div>
+            
+            <div className="students-list">
+              {students.map((student, index) => (
+                <div key={index} className="student-row">
+                  <span className="student-number">{index + 1}.</span>
+                  <input 
+                    type="text" 
+                    value={student} 
+                    onChange={(e) => handleStudentChange(index, e.target.value)} 
+                    className="input-field flex-grow" 
+                    placeholder="Nama Siswa"
+                    required
+                  />
+                  <button 
+                    type="button" 
+                    className="btn btn-danger btn-sm icon-only" 
+                    onClick={() => removeStudent(index)}
+                    title="Hapus Siswa"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+              {students.length === 0 && <p className="text-muted text-center py-4">Belum ada siswa.</p>}
+            </div>
           </div>
-          
-          <div className="students-list">
-            {students.map((student, index) => (
-              <div key={index} className="student-row">
-                <span className="student-number">{index + 1}.</span>
-                <input 
-                  type="text" 
-                  value={student} 
-                  onChange={(e) => handleStudentChange(index, e.target.value)} 
-                  className="input-field flex-grow" 
-                  placeholder="Nama Siswa"
-                  required
-                />
-                <button 
-                  type="button" 
-                  className="btn btn-danger btn-sm icon-only" 
-                  onClick={() => removeStudent(index)}
-                  title="Hapus Siswa"
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            ))}
-            {students.length === 0 && <p className="text-muted text-center py-4">Belum ada siswa.</p>}
-          </div>
-        </div>
+        )}
 
         <div className="form-actions mt-6">
           <button type="submit" className="btn btn-primary w-full">
