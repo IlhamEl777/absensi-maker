@@ -7,6 +7,7 @@ import DocumentPreview from './components/DocumentPreview';
 import DocumentEditor from './components/DocumentEditor';
 import { generateDocxBlob } from './utils/docxGenerator';
 import { parseExcel } from './utils/excelParser';
+import { Analytics } from '@vercel/analytics/react';
 import './index.css';
 
 // Sample data to be used when "Use Sample" is clicked
@@ -571,6 +572,7 @@ function App() {
           <DocumentPreview data={printMountData} />
         </div>
       )}
+      <Analytics />
     </div>
   );
 }
