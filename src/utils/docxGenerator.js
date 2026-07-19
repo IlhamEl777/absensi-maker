@@ -122,32 +122,41 @@ export const generateDocxBlob = async (data) => {
       });
     }
 
-    const halfW = Math.round(TABLE_W / 2);
+    const leftW = Math.round(TABLE_W * 0.65);
+    const rightW = TABLE_W - leftW;
     const sigTable = new Table({
       width: { size: TABLE_W, type: WidthType.DXA },
-      columnWidths: [halfW, TABLE_W - halfW],
+      columnWidths: [leftW, rightW],
+      borders: {
+        top: { style: BorderStyle.NONE, size: 0, color: "auto" },
+        bottom: { style: BorderStyle.NONE, size: 0, color: "auto" },
+        left: { style: BorderStyle.NONE, size: 0, color: "auto" },
+        right: { style: BorderStyle.NONE, size: 0, color: "auto" },
+        insideHorizontal: { style: BorderStyle.NONE, size: 0, color: "auto" },
+        insideVertical: { style: BorderStyle.NONE, size: 0, color: "auto" },
+      },
       rows: [
         new TableRow({ children: [
-          sigCell([new Paragraph({ children: [new TextRun({ text: "Mengetahui", size: 20, font: "Times New Roman" })] })], halfW),
-          sigCell([new Paragraph({ children: [new TextRun({ text: `${kota},                              ${tanggalTtd}`, size: 20, font: "Times New Roman" })] })], TABLE_W - halfW),
+          sigCell([new Paragraph({ children: [new TextRun({ text: "Mengetahui", size: 20, font: "Times New Roman" })] })], leftW),
+          sigCell([new Paragraph({ children: [new TextRun({ text: `${kota},                              ${tanggalTtd}`, size: 20, font: "Times New Roman" })] })], rightW),
         ] }),
         new TableRow({ children: [
-          sigCell([new Paragraph({ children: [new TextRun({ text: kepsek.jabatan, size: 20, font: "Times New Roman" })] })], halfW),
-          sigCell([new Paragraph({ children: [new TextRun({ text: guru.jabatan, size: 20, font: "Times New Roman" })] })], TABLE_W - halfW),
+          sigCell([new Paragraph({ children: [new TextRun({ text: kepsek.jabatan, size: 20, font: "Times New Roman" })] })], leftW),
+          sigCell([new Paragraph({ children: [new TextRun({ text: guru.jabatan, size: 20, font: "Times New Roman" })] })], rightW),
         ] }),
         new TableRow({ children: [
-          sigCell([new Paragraph({ text: "" }), new Paragraph({ text: "" }), new Paragraph({ text: "" })], halfW),
-          sigCell([new Paragraph({ text: "" }), new Paragraph({ text: "" }), new Paragraph({ text: "" })], TABLE_W - halfW),
+          sigCell([new Paragraph({ text: "" }), new Paragraph({ text: "" }), new Paragraph({ text: "" })], leftW),
+          sigCell([new Paragraph({ text: "" }), new Paragraph({ text: "" }), new Paragraph({ text: "" })], rightW),
         ] }),
         new TableRow({ children: [
           sigCell([
             new Paragraph({ children: [new TextRun({ text: kepsek.nama, size: 20, bold: true, underline: {}, font: "Times New Roman" })] }),
             new Paragraph({ children: [new TextRun({ text: `NIP. ${kepsek.nip}`, size: 20, font: "Times New Roman" })] }),
-          ], halfW),
+          ], leftW),
           sigCell([
             new Paragraph({ children: [new TextRun({ text: guru.nama, size: 20, bold: true, underline: {}, font: "Times New Roman" })] }),
             new Paragraph({ children: [new TextRun({ text: `NIP. ${guru.nip}`, size: 20, font: "Times New Roman" })] }),
-          ], TABLE_W - halfW),
+          ], rightW),
         ] }),
       ],
     });

@@ -1,13 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Upload, FileDown, RefreshCcw, FileJson, CheckCircle2, Files, FileArchive, Eye, X, Edit3, Save, Printer, FileText } from 'lucide-react';
+import { Upload, FileDown, RefreshCcw, FileJson, CheckCircle2, Files, FileArchive, Eye, X, Edit3, Save, Printer, FileText, FileSpreadsheet } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import JSZip from 'jszip';
 import { generatePdfBlob } from './utils/pdfGenerator';
 import DocumentPreview from './components/DocumentPreview';
 import DocumentEditor from './components/DocumentEditor';
 import { generateDocxBlob } from './utils/docxGenerator';
+import { generateNilaiDocxBlob } from './utils/nilaiGenerator';
 import { parseExcel } from './utils/excelParser';
 import { Analytics } from '@vercel/analytics/react';
+import { downloadSampleSingleJson, downloadSampleBatchJson, downloadSampleExcel } from './utils/sampleGenerator';
 import './index.css';
 
 // Sample data to be used when "Use Sample" is clicked
@@ -25,6 +27,8 @@ function App() {
   // Toggle antara preview visual atau form edit (false = Preview, true = Edit)
   const [isEditing, setIsEditing] = useState(false);
   const [isBatchEditingGeneral, setIsBatchEditingGeneral] = useState(false);
+  const [documentMode, setDocumentMode] = useState('absensi'); // 'absensi' or 'nilai'
+  const [selectedGrades, setSelectedGrades] = useState([]);
 
   // Print & PDF Mount
   const [printMountData, setPrintMountData] = useState(null);
@@ -105,10 +109,7 @@ function App() {
     }
   };
 
-  const downloadSampleFormat = () => {
-    const blob = new Blob([JSON.stringify(sampleDataRaw, null, 2)], { type: 'application/json' });
-    saveAs(blob, 'format_contoh.json');
-  };
+  // Remove the old downloadSampleFormat to use sampleGenerator instead
 
   const validateData = (data) => {
     const required = ["semester", "ta", "kelas", "nama"];
@@ -125,6 +126,7 @@ function App() {
   const handleReset = () => {
     setJsonFiles([]);
     setError(null);
+    setSelectedGrades([]);
     setPreviewModalData(null);
     setPreviewModalIndex(null);
     setIsEditing(false);
@@ -152,28 +154,41 @@ function App() {
     return groups;
   };
 
-  const handleDownloadCombined = async (filesInGrade, gradeLevel) => {
+  const handleDownloadSingle = async (fileData) => {
     setIsGenerating(true);
     try {
-      const allClassData = filesInGrade.map(f => f.data);
-      const blob = await generateDocxBlob(allClassData);
-      const outName = `Absensi_Siswa_Kelas_${gradeLevel}_Gabungan.docx`;
-      saveAs(blob, outName);
+      const docData = fileData.data;
+      const docName = documentMode === 'absensi' 
+        ? `Absensi_Siswa_Kelas_${String(docData.kelas).replace(/\s+/g, "")}.docx`
+        : `Daftar_Nilai_Kelas_${String(docData.kelas).replace(/\s+/g, "")}.docx`;
+        
+      const blob = documentMode === 'absensi' 
+        ? await generateDocxBlob(docData)
+        : await generateNilaiDocxBlob(docData);
+        
+      saveAs(blob, docName);
     } catch (err) {
-      setError('Gagal membuat dokumen gabungan: ' + err.message);
+      setError(`Gagal membuat dokumen (${documentMode}): ` + err.message);
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const handleDownloadSingle = async (fileData) => {
+  const handleDownloadCombined = async (filesInGrade, gradeLevel) => {
     setIsGenerating(true);
     try {
-      const blob = await generateDocxBlob(fileData.data);
-      const outName = `Absensi_Siswa_Kelas_${String(fileData.data.kelas).replace(/\\s+/g, "")}.docx`;
-      saveAs(blob, outName);
+      const allClassData = filesInGrade.map(f => f.data);
+      const docName = documentMode === 'absensi'
+        ? `Absensi_Siswa_Kelas_${gradeLevel}_Gabungan.docx`
+        : `Daftar_Nilai_Kelas_${gradeLevel}_Gabungan.docx`;
+        
+      const blob = documentMode === 'absensi'
+        ? await generateDocxBlob(allClassData)
+        : await generateNilaiDocxBlob(allClassData);
+        
+      saveAs(blob, docName);
     } catch (err) {
-      setError('Gagal membuat dokumen: ' + err.message);
+      setError(`Gagal membuat dokumen gabungan (${documentMode}): ` + err.message);
     } finally {
       setIsGenerating(false);
     }
@@ -189,24 +204,33 @@ function App() {
       if (mode === 'separated') {
         for (const fileObj of jsonFiles) {
           const docData = fileObj.data;
-          const blob = await generateDocxBlob(docData);
-          const docName = `Absensi_Siswa_Kelas_${String(docData.kelas).replace(/\s+/g, "")}.docx`;
+          const blob = documentMode === 'absensi' 
+            ? await generateDocxBlob(docData)
+            : await generateNilaiDocxBlob(docData);
+          const docName = documentMode === 'absensi'
+            ? `Absensi_Siswa_Kelas_${String(docData.kelas).replace(/\s+/g, "")}.docx`
+            : `Daftar_Nilai_Kelas_${String(docData.kelas).replace(/\s+/g, "")}.docx`;
           zip.file(docName, blob);
         }
       } else if (mode === 'combined') {
         const groups = groupFilesByGrade(jsonFiles);
         for (const [grade, filesInGrade] of Object.entries(groups)) {
           const allClassData = filesInGrade.map(f => f.data);
-          const blob = await generateDocxBlob(allClassData);
-          const docName = `Absensi_Siswa_Kelas_${grade}_Gabungan.docx`;
+          const blob = documentMode === 'absensi'
+            ? await generateDocxBlob(allClassData)
+            : await generateNilaiDocxBlob(allClassData);
+          const docName = documentMode === 'absensi'
+            ? `Absensi_Siswa_Kelas_${grade}_Gabungan.docx`
+            : `Daftar_Nilai_Kelas_${grade}_Gabungan.docx`;
           zip.file(docName, blob);
         }
       }
       
       const zipBlob = await zip.generateAsync({ type: 'blob' });
-      saveAs(zipBlob, `Absensi_Batch_${mode === 'combined' ? 'Gabung_Per_Tingkat' : 'Terpisah'}.zip`);
+      const prefix = documentMode === 'absensi' ? 'Absensi' : 'Nilai';
+      saveAs(zipBlob, `${prefix}_Batch_${mode === 'combined' ? 'Gabung_Per_Tingkat' : 'Terpisah'}.zip`);
     } catch (err) {
-      setError('Gagal membuat file batch ZIP: ' + err.message);
+      setError(`Gagal membuat file batch ZIP (${documentMode}): ` + err.message);
     } finally {
       setIsGenerating(false);
     }
@@ -221,37 +245,14 @@ function App() {
     }, 500);
   };
 
-  const handleDownloadPDFSingle = async (fileObj) => {
-    try {
-      setIsGenerating(true);
-      const blob = await generatePdfBlob(fileObj.data);
-      const docName = `Absensi_Siswa_Kelas_${String(fileObj.data.kelas).replace(/\s+/g, "")}.pdf`;
-      saveAs(blob, docName);
-    } catch (err) {
-      setError('Gagal membuat PDF: ' + err.message);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleDownload = () => {
-    if (jsonFiles.length === 1) {
-      handleDownloadSingle(jsonFiles[0]);
-    } else if (jsonFiles.length > 1) {
-      handleDownloadBatchZip('separated');
-    }
-  };
-
   const openPreviewModal = (fileObj, index) => {
     setPreviewModalData(fileObj.data);
     setPreviewModalIndex(index);
     setIsEditing(false);
   };
 
-  const closePreviewModal = () => {
-    setPreviewModalData(null);
-    setPreviewModalIndex(null);
-    setIsEditing(false);
+  const handleModalDataChange = (newData) => {
+    setPreviewModalData(newData);
   };
 
   const handleSaveEdit = (newData) => {
@@ -293,7 +294,7 @@ function App() {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (previewModalData) {
-          closePreviewModal();
+          setPreviewModalData(null);
         }
         if (isBatchEditingGeneral) {
           setIsBatchEditingGeneral(false);
@@ -304,51 +305,45 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [previewModalData, isBatchEditingGeneral]);
 
+  const toggleGradeFilter = (grade) => {
+    setSelectedGrades(prev => {
+      if (prev.includes(grade)) return prev.filter(g => g !== grade);
+      return [...prev, grade];
+    });
+  };
+
+  const groupedFiles = jsonFiles.length > 1 ? groupFilesByGrade(jsonFiles) : {};
+  const availableGrades = Object.keys(groupedFiles).sort((a,b) => a.localeCompare(b, undefined, {numeric: true}));
+  const visibleGrades = selectedGrades.length > 0 ? availableGrades.filter(g => selectedGrades.includes(g)) : availableGrades;
+
   return (
     <div className="app-container">
       {/* Modal Preview & Edit */}
       {previewModalData && (
-        <div className="modal-overlay" onClick={closePreviewModal}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>
-                {isEditing ? `Edit Data - Kelas ${previewModalData.kelas}` : `Preview Dokumen - Kelas ${previewModalData.kelas}`}
-              </h3>
-              <div className="modal-actions">
-                <button className="btn btn-outline btn-sm" onClick={() => setIsEditing(!isEditing)}>
-                  {isEditing ? <><Eye size={16}/> Lihat Preview</> : <><Edit3 size={16}/> Edit Data</>}
-                </button>
-                {!isEditing && (
-                  <>
-                    <button className="btn btn-outline btn-sm" onClick={() => handleDownloadSingle({data: previewModalData})} title="Download DOCX">
-                      <FileDown size={16} />
-                    </button>
-                    {/* PDF disabled for now
-                    <button className="btn btn-outline btn-sm" onClick={() => handleDownloadPDFSingle({data: previewModalData})} title="Download PDF">
-                      <FileText size={16} />
-                    </button>
-                    */}
-                    {/* Print disabled for now
-                    <button className="btn btn-primary btn-sm" onClick={() => handlePrintSingle({data: previewModalData})} title="Print Langsung">
-                      <Printer size={16} />
-                    </button>
-                    */}
-                  </>
-                )}
-                <button className="close-btn" onClick={closePreviewModal} style={{marginLeft: '0.5rem'}}>
-                  <X size={24} />
-                </button>
-              </div>
-            </div>
-            <div className="modal-body p-6">
-              {isEditing ? (
-                <DocumentEditor initialData={previewModalData} onSave={handleSaveEdit} />
-              ) : (
-                <DocumentPreview data={previewModalData} />
-              )}
+        <div className="modal-overlay" onClick={() => setPreviewModalData(null)}>
+          <div className="modal-content preview-modal" onClick={e => e.stopPropagation()}>
+          <div className="modal-header">
+            <h3>{isEditing ? 'Edit Data Kelas' : `Preview ${documentMode === 'absensi' ? 'Absensi' : 'Daftar Nilai'} (${previewModalData.kelas})`}</h3>
+            <div className="modal-actions">
+              <button className="btn btn-outline btn-sm" onClick={() => setIsEditing(!isEditing)}>
+                {isEditing ? <><Eye size={16}/> Lihat Preview</> : <><Edit3 size={16}/> Edit Data</>}
+              </button>
+              <button className="close-btn" onClick={() => setPreviewModalData(null)} style={{marginLeft: '0.5rem'}}>
+                <X size={24} />
+              </button>
             </div>
           </div>
+          <div className="modal-body p-6" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1, minHeight: 0, overflow: isEditing ? 'auto' : 'hidden' }}>
+            {isEditing ? (
+              <DocumentEditor initialData={previewModalData} onSave={handleSaveEdit} />
+            ) : (
+              <div style={{ flex: 1, overflow: 'auto', border: '1px solid #e2e8f0', borderRadius: '4px' }}>
+                <DocumentPreview data={previewModalData} mode={documentMode} />
+              </div>
+            )}
+          </div>
         </div>
+      </div>
       )}
 
       {/* Modal Batch Edit General */}
@@ -409,40 +404,73 @@ function App() {
               />
             </div>
             <div className="divider">
-              <span>ATAU</span>
+              <span>ATAU BUTUH TEMPLATE?</span>
             </div>
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button className="btn btn-secondary load-sample-btn" onClick={loadSampleData}>
-                <FileJson size={20} />
-                Gunakan Sample Data
-              </button>
-              <button className="btn btn-outline load-sample-btn" onClick={downloadSampleFormat}>
-                <FileDown size={20} />
-                Download Format JSON
-              </button>
+            
+            <div className="sample-download-section">
+              <p style={{ textAlign: 'center', marginBottom: '1rem', color: '#64748b', fontSize: '0.9rem' }}>
+                Unduh kerangka data di bawah ini, isi datanya, lalu unggah ke atas.
+              </p>
+              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <button className="btn btn-outline load-sample-btn" onClick={downloadSampleSingleJson}>
+                  <FileJson size={18} />
+                  JSON (1 Kelas)
+                </button>
+                <button className="btn btn-outline load-sample-btn" onClick={downloadSampleBatchJson}>
+                  <Files size={18} />
+                  JSON (Banyak Kelas)
+                </button>
+                <button className="btn btn-outline load-sample-btn" onClick={downloadSampleExcel}>
+                  <FileSpreadsheet size={18} />
+                  Excel (.xlsx)
+                </button>
+              </div>
+              
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.5rem' }}>
+                <button className="btn btn-secondary btn-sm load-sample-btn" onClick={loadSampleData}>
+                  <FileJson size={16} />
+                  Atau langsung coba contoh bawaan
+                </button>
+              </div>
             </div>
           </div>
         ) : (
           <div className="preview-section fade-in">
-            <div className="action-bar glass-panel">
-              <div className="file-info">
-                {jsonFiles.length === 1 ? (
-                  <>
-                    <FileJson className="text-primary" size={24} />
-                    <div>
-                      <strong>Data Aktif:</strong> Kelas {jsonFiles[0].data.kelas} (Semester {jsonFiles[0].data.semester})
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Files className="text-primary" size={24} />
-                    <div>
-                      <strong>Batch Mode:</strong> {jsonFiles.length} file berhasil dimuat
-                    </div>
-                  </>
-                )}
+            
+            {/* Document Mode Selector */}
+            {jsonFiles.length > 0 && (
+              <div className="mode-selector-wrapper" style={{ display: 'flex', justifyContent: 'center', marginBottom: '2rem' }}>
+                <div className="mode-selector" style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: '8px', padding: '0.25rem' }}>
+                  <button 
+                    className={`btn btn-sm ${documentMode === 'absensi' ? 'btn-primary' : ''}`}
+                    style={documentMode === 'absensi' ? {} : { background: 'transparent', color: '#64748b', border: 'none', boxShadow: 'none' }}
+                    onClick={() => setDocumentMode('absensi')}
+                  >
+                    Format Absensi
+                  </button>
+                  <button 
+                    className={`btn btn-sm ${documentMode === 'nilai' ? 'btn-primary' : ''}`}
+                    style={documentMode === 'nilai' ? {} : { background: 'transparent', color: '#64748b', border: 'none', boxShadow: 'none' }}
+                    onClick={() => setDocumentMode('nilai')}
+                  >
+                    Format Daftar Nilai
+                  </button>
+                </div>
               </div>
-              <div className="action-buttons">
+            )}
+
+            {/* Global Action Bar */}
+            <div className="action-bar glass-panel">
+              <div className="action-bar-left" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <h3 style={{ margin: 0 }}>
+                  Daftar Dokumen yang Akan Dibuat
+                </h3>
+              </div>
+              
+              <div className="action-bar-right" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <span className="badge">
+                  {jsonFiles.length === 1 ? 'SINGLE MODE' : 'BATCH MODE'}
+                </span>
                 <button className="btn btn-outline" onClick={handleReset}>
                   <RefreshCcw size={18} />
                   Reset
@@ -450,13 +478,8 @@ function App() {
                 {jsonFiles.length === 1 ? (
                   <>
                     <button className="btn btn-outline" onClick={() => handleDownloadSingle(jsonFiles[0])} disabled={isGenerating}>
-                      <FileDown size={20} /> DOCX
+                      <FileDown size={20} /> Download DOCX
                     </button>
-                    {/* PDF disabled for now
-                    <button className="btn btn-outline" onClick={() => handleDownloadPDFSingle(jsonFiles[0])} disabled={isGenerating}>
-                      <FileText size={20} /> PDF
-                    </button>
-                    */}
                     {/* Print disabled for now
                     <button className="btn btn-primary" onClick={() => handlePrintSingle(jsonFiles[0])} disabled={isGenerating}>
                       <Printer size={20} /> Print
@@ -469,10 +492,10 @@ function App() {
                       <Edit3 size={20} /> Edit Umum
                     </button>
                     <button className="btn btn-outline" onClick={() => handleDownloadBatchZip('separated')} disabled={isGenerating}>
-                      <FileArchive size={20} /> {isGenerating ? 'Memproses...' : 'ZIP (File Terpisah)'}
+                      <FileArchive size={20} /> ZIP (Pisah)
                     </button>
                     <button className="btn btn-primary" onClick={() => handleDownloadBatchZip('combined')} disabled={isGenerating}>
-                      <FileArchive size={20} /> {isGenerating ? 'Memproses...' : 'ZIP (File Tergabung)'}
+                      <FileArchive size={20} /> ZIP (Gabung)
                     </button>
                   </>
                 )}
@@ -495,7 +518,7 @@ function App() {
                   {isEditing ? (
                     <DocumentEditor initialData={jsonFiles[0].data} onSave={handleSaveEdit} />
                   ) : (
-                    <DocumentPreview data={jsonFiles[0].data} />
+                    <DocumentPreview data={jsonFiles[0].data} mode={documentMode} />
                   )}
                 </div>
               </div>
@@ -505,9 +528,34 @@ function App() {
                   <h3>Daftar Dokumen yang Akan Dibuat</h3>
                   <span className="badge">Batch Mode</span>
                 </div>
+                
+                {/* Filter Tingkat Kelas */}
+                <div className="grade-filter-container glass-panel" style={{ padding: '1rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.9rem', color: '#64748b', fontWeight: 600 }}>Tampilkan Tingkat:</span>
+                  <button 
+                    className={`btn btn-sm ${selectedGrades.length === 0 ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ borderRadius: '20px' }}
+                    onClick={() => setSelectedGrades([])}
+                  >
+                    Semua
+                  </button>
+                  {availableGrades.map(grade => (
+                    <button 
+                      key={grade}
+                      className={`btn btn-sm ${selectedGrades.includes(grade) ? 'btn-primary' : 'btn-outline'}`}
+                      style={{ borderRadius: '20px' }}
+                      onClick={() => toggleGradeFilter(grade)}
+                    >
+                      Kelas {grade}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="batch-list">
-                  {Object.entries(groupFilesByGrade(jsonFiles)).map(([grade, filesInGrade], groupIdx) => (
-                    <div key={groupIdx} className="batch-group" style={{ marginBottom: '1.5rem' }}>
+                  {visibleGrades.map((grade, groupIdx) => {
+                    const filesInGrade = groupedFiles[grade];
+                    return (
+                      <div key={groupIdx} className="batch-group" style={{ marginBottom: '1.5rem' }}>
                       <div className="batch-group-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.5rem' }}>
                         <h4 style={{ margin: 0, color: '#334155' }}>
                           Tingkat Kelas {grade} <span className="badge" style={{ marginLeft: '0.5rem', backgroundColor: '#e2e8f0', color: '#475569' }}>{filesInGrade.length} Kelas</span>
@@ -558,8 +606,9 @@ function App() {
                         })}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
               </div>
             )}
           </div>

@@ -1,6 +1,6 @@
 import React from 'react';
 
-const DocumentPreview = ({ data }) => {
+const DocumentPreview = ({ data, mode = 'absensi' }) => {
   if (!data) return null;
 
   const isSemester2 = String(data.semester).trim() === "2";
@@ -24,45 +24,93 @@ const DocumentPreview = ({ data }) => {
   return (
     <div className="preview-container">
       <div className="preview-page">
-        <div className="preview-header">
-          <h2>ABSENSI SISWA SEMESTER {data.semester}</h2>
-          <h2>TA. {data.ta}</h2>
-          <h3 className="preview-kelas">KELAS {data.kelas}{data.guru ? ` : ${data.guru}` : ""}</h3>
-        </div>
-
-        <div className="table-responsive">
-          <table className="absensi-table">
-            <thead>
-              <tr>
-                <th rowSpan={2} style={{ width: '40px' }}>NO</th>
-                <th rowSpan={2} style={{ minWidth: '150px' }}>NAMA</th>
-                {months.map((m, idx) => (
-                  <th colSpan={5} key={idx}>{m}</th>
-                ))}
-              </tr>
-              <tr>
-                {months.map((_, mIdx) => (
-                  <React.Fragment key={`days-${mIdx}`}>
-                    {[1, 2, 3, 4, 5].map(d => (
-                      <th key={d} style={{ width: '20px' }}>{d}</th>
+        {mode === 'absensi' ? (
+          <>
+            <div className="preview-header">
+              <h2>ABSENSI SISWA SEMESTER {data.semester}</h2>
+              <h2>TA. {data.ta}</h2>
+              <h3 className="preview-kelas">KELAS {data.kelas}{data.guru ? ` : ${data.guru}` : ""}</h3>
+            </div>
+            
+            <div className="table-responsive">
+              <table className="absensi-table">
+                <thead>
+                  <tr>
+                    <th rowSpan={2} style={{ width: '40px' }}>NO</th>
+                    <th rowSpan={2} style={{ minWidth: '150px' }}>NAMA</th>
+                    {months.map((m, idx) => (
+                      <th colSpan={5} key={idx}>{m}</th>
                     ))}
-                  </React.Fragment>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {students.map((student, sIdx) => (
-                <tr key={sIdx}>
-                  <td className="text-center">{sIdx + 1}</td>
-                  <td className="text-left">{student}</td>
-                  {Array.from({ length: 30 }).map((_, i) => (
-                    <td key={i}></td>
+                  </tr>
+                  <tr>
+                    {months.map((_, mIdx) => (
+                      <React.Fragment key={`days-${mIdx}`}>
+                        {[1, 2, 3, 4, 5].map(d => (
+                          <th key={d} style={{ width: '20px' }}>{d}</th>
+                        ))}
+                      </React.Fragment>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((student, sIdx) => (
+                    <tr key={sIdx}>
+                      <td className="text-center">{sIdx + 1}</td>
+                      <td className="text-left">{student}</td>
+                      {Array.from({ length: 30 }).map((_, i) => (
+                        <td key={i}></td>
+                      ))}
+                    </tr>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="preview-header" style={{ fontFamily: 'Times New Roman, serif', marginBottom: '20px' }}>
+              <h2 style={{ margin: 0 }}>DAFTAR NILAI</h2>
+              <h2 style={{ margin: 0 }}>SDN TRIDAYASAKTI 03</h2>
+              <h2 style={{ margin: 0 }}>TAHUN PELAJARAN {data.ta}</h2>
+              <h3 className="preview-kelas" style={{ textAlign: 'left', textDecoration: 'underline', marginBottom: '0.5rem', marginTop: '20px' }}>
+                KELAS {data.kelas}{data.guru ? ` : ${data.guru}` : ""}
+              </h3>
+            </div>
+            
+            <div className="table-responsive">
+              <table className="absensi-table nilai-table" style={{ fontFamily: 'Arial, sans-serif' }}>
+                <thead style={{ backgroundColor: '#F2F2F2' }}>
+                  <tr>
+                    <th rowSpan={2} style={{ width: '4%' }}>NO</th>
+                    <th rowSpan={2} style={{ width: '30%', textAlign: 'center' }}>NAMA SISWA</th>
+                    <th colSpan={5}>FORMATIF</th>
+                    <th rowSpan={2} style={{ width: '12%' }}>JUMLAH NILAI</th>
+                    <th colSpan={2}>SUMATIF</th>
+                  </tr>
+                  <tr>
+                    {[1, 2, 3, 4, 5].map(d => (
+                      <th key={`f-${d}`} style={{ width: '7%' }}>{d}</th>
+                    ))}
+                    <th style={{ width: '9%' }}>STS</th>
+                    <th style={{ width: '9%' }}>SAS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((student, sIdx) => (
+                    <tr key={sIdx}>
+                      <td className="text-center">{sIdx + 1}</td>
+                      <td className="text-left">{student}</td>
+                      {[1, 2, 3, 4, 5].map((_, i) => <td key={`fc-${i}`}></td>)}
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         <div className="preview-signatures">
           <div className="sig-block">
